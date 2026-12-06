@@ -1,0 +1,22 @@
+version: 3
+
+tasks:
+  test:
+    desc: Runs vet and the tests
+    cmds:
+      - go vet ./...
+      - go test -race ./...
+
+  run:
+    desc: Runs the server locally on port 8080 with ./data as storage
+    cmd: DATA_DIR=./data go run .
+
+  build:
+    desc: Builds the Docker image
+    cmd: docker build -t pmoscode/excalidraw-storage-server:local .
+
+  upgrade:
+    desc: Upgrades the Go dependencies
+    cmds:
+      - go get -u ./...
+      - go mod tidy

@@ -1,0 +1,23 @@
+{
+  "branches": ["main"],
+  "repositoryUrl": "https://github.com/pmoscode-helm/excalidraw-storage-server-docker",
+  "plugins": [
+    ["@semantic-release/commit-analyzer", {
+      "preset": "conventionalcommits"
+    }],
+    ["@semantic-release/release-notes-generator", {
+      "preset": "conventionalcommits"
+    }],
+    ["@semantic-release/changelog", {
+      "changelogFile": "CHANGELOG.md"
+    }],
+    ["@semantic-release/git", {
+      "assets": ["CHANGELOG.md"],
+      "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+    }],
+    ["@semantic-release/exec", {
+      "publishCmd": "docker build -t pmoscode/excalidraw-storage-server:${nextRelease.version} -t pmoscode/excalidraw-storage-server:latest . && docker push pmoscode/excalidraw-storage-server:${nextRelease.version} && docker push pmoscode/excalidraw-storage-server:latest"
+    }]
+  ],
+  "tagFormat": "v${version}"
+}
