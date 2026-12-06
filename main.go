@@ -19,12 +19,24 @@ func env(key, def string) string {
 	return def
 }
 
+func positiveInt(log *slog.Logger, key, def string) int64 {
+	v, err := strconv.ParseInt(env(key, def), 10, 64)
+	if err != nil || v <= 0 {
+		log.Error(key + " must be a positive number of bytes")
+		os.Exit(1)
+	}
+	return v
+}
+
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	maxBytes, err := strconv.ParseInt(env("MAX_UPLOAD_BYTES", "10485760"), 10, 64)
-	if err != nil || maxBytes <= 0 {
-		log.Error("MAX_UPLOAD_BYTES must be a positive number of bytes")
+	maxBytes := positiveInt(log, "MAX_UPLOAD_BYTES", "10485760")
+	// the app limits files to 4 MiB; the rest is room for the multipart framing
+	maxFileBytes := positiveInt(log, "MAX_FILE_UPLOAD_BYTES", "5242880")
+	allowRoomFiles, err := strconv.ParseBool(env("ALLOW_ROOM_FILES", "true"))
+	if err != nil {
+		log.Error("ALLOW_ROOM_FILES must be true or false")
 		os.Exit(1)
 	}
 
@@ -35,10 +47,12 @@ func main() {
 	}
 
 	srv := &Server{
-		store:      store,
-		maxBytes:   maxBytes,
-		corsOrigin: env("CORS_ORIGIN", "*"),
-		log:        log,
+		store:          store,
+		maxBytes:       maxBytes,
+		maxFileBytes:   maxFileBytes,
+		allowRoomFiles: allowRoomFiles,
+		corsOrigin:     env("CORS_ORIGIN", "*"),
+		log:            log,
 	}
 
 	httpServer := &http.Server{
@@ -55,7 +69,8 @@ func main() {
 	defer stop()
 
 	go func() {
-		log.Info("listening", "addr", httpServer.Addr, "max_upload_bytes", maxBytes)
+		log.Info("listening", "addr", httpServer.Addr, "max_upload_bytes", maxBytes,
+			"max_file_upload_bytes", maxFileBytes, "allow_room_files", allowRoomFiles)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("server stopped", "err", err)
 			os.Exit(1)
