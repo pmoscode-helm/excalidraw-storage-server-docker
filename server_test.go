@@ -33,6 +33,7 @@ func startServer(t *testing.T, store Store, maxBytes, maxFileBytes int64) *httpt
 		maxBytes:       maxBytes,
 		maxFileBytes:   maxFileBytes,
 		allowRoomFiles: true,
+		allowRooms:     true,
 		corsOrigin:     "*",
 		log:            slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
@@ -228,5 +229,96 @@ func TestPreflightAllowsRequestedHeaders(t *testing.T) {
 	resp.Body.Close()
 	if got := resp.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(got, "x-goog-upload-protocol") {
 		t.Fatalf("Access-Control-Allow-Headers %q", got)
+	}
+}
+
+// putRoom saves a room scene; header is "If-Match" or "If-None-Match".
+func putRoom(t *testing.T, ts *httptest.Server, id string, body []byte, header, value string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v2/rooms/"+id, bytes.NewReader(body))
+	if header != "" {
+		req.Header.Set(header, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode, resp.Header.Get("ETag")
+}
+
+func TestRoomRoundTrip(t *testing.T) {
+	ts := newTestServer(t, 1024, 1024)
+	const room = "0123456789abcdef0123"
+
+	if status, _, _ := get(t, ts.URL+"/api/v2/rooms/"+room); status != http.StatusNotFound {
+		t.Fatalf("unknown room: status %d", status)
+	}
+	if status, _ := putRoom(t, ts, room, []byte("v1"), "", ""); status != http.StatusPreconditionRequired {
+		t.Fatalf("put without precondition: status %d", status)
+	}
+
+	status, etag1 := putRoom(t, ts, room, []byte("v1"), "If-None-Match", "*")
+	if status != http.StatusNoContent || etag1 == "" {
+		t.Fatalf("create: status %d, etag %q", status, etag1)
+	}
+	// someone else created the room in the meantime
+	if status, _ := putRoom(t, ts, room, []byte("other"), "If-None-Match", "*"); status != http.StatusPreconditionFailed {
+		t.Fatalf("second create: status %d", status)
+	}
+
+	status, got, header := get(t, ts.URL+"/api/v2/rooms/"+room)
+	if status != http.StatusOK || string(got) != "v1" || header.Get("ETag") != etag1 {
+		t.Fatalf("get: status %d, body %q, etag %q", status, got, header.Get("ETag"))
+	}
+	if header.Get("Cache-Control") != "no-store" || header.Get("Access-Control-Expose-Headers") != "ETag" {
+		t.Fatalf("headers %v", header)
+	}
+
+	status, etag2 := putRoom(t, ts, room, []byte("v2"), "If-Match", etag1)
+	if status != http.StatusNoContent || etag2 == etag1 {
+		t.Fatalf("update: status %d, etag %q", status, etag2)
+	}
+	// a save based on the old version must be refused
+	if status, _ := putRoom(t, ts, room, []byte("lost"), "If-Match", etag1); status != http.StatusPreconditionFailed {
+		t.Fatalf("stale update: status %d", status)
+	}
+	if _, got, _ := get(t, ts.URL+"/api/v2/rooms/"+room); string(got) != "v2" {
+		t.Fatalf("body %q", got)
+	}
+}
+
+func TestRoomTooLarge(t *testing.T) {
+	ts := newTestServer(t, 4, 1024)
+	const room = "0123456789abcdef0123"
+	if status, _ := putRoom(t, ts, room, []byte("12345"), "If-None-Match", "*"); status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d", status)
+	}
+	if status, _, _ := get(t, ts.URL+"/api/v2/rooms/"+room); status != http.StatusNotFound {
+		t.Fatalf("partial room stored: status %d", status)
+	}
+}
+
+func TestRoomInvalidID(t *testing.T) {
+	ts := newTestServer(t, 1024, 1024)
+	for _, id := range []string{"..", "a.b", strings.Repeat("a", 65)} {
+		if status, _ := putRoom(t, ts, id, []byte("x"), "If-None-Match", "*"); status != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", id, status)
+		}
+	}
+}
+
+func TestRoomsDisabled(t *testing.T) {
+	store, _ := NewFileStore(t.TempDir(), 0)
+	srv := &Server{store: store, maxBytes: 1024, maxFileBytes: 1024,
+		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	if status, _ := putRoom(t, ts, "room", []byte("x"), "If-None-Match", "*"); status != http.StatusForbidden {
+		t.Fatalf("put: status %d", status)
+	}
+	if status, _, _ := get(t, ts.URL+"/api/v2/rooms/room"); status != http.StatusNotFound {
+		t.Fatalf("get: status %d", status)
 	}
 }

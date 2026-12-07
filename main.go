@@ -51,8 +51,8 @@ func runCleanup(ctx context.Context, log *slog.Logger, store *FileStore, ret Ret
 		if err != nil {
 			log.Error("cleanup", "err", err)
 		}
-		if res.Scenes+res.ShareLinkFileDirs+res.RoomFiles+res.TempFiles > 0 {
-			log.Info("cleanup", "scenes", res.Scenes, "share_link_file_dirs", res.ShareLinkFileDirs,
+		if res.Scenes+res.ShareLinkFileDirs+res.Rooms+res.RoomFiles+res.TempFiles > 0 {
+			log.Info("cleanup", "scenes", res.Scenes, "share_link_file_dirs", res.ShareLinkFileDirs, "rooms", res.Rooms,
 				"room_files", res.RoomFiles, "temp_files", res.TempFiles,
 				"freed_bytes", res.Freed, "used_bytes", res.Used)
 		}
@@ -76,10 +76,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	allowRooms, err := strconv.ParseBool(env("ALLOW_ROOMS", "true"))
+	if err != nil {
+		log.Error("ALLOW_ROOMS must be true or false")
+		os.Exit(1)
+	}
+
 	maxStorageBytes := nonNegativeInt(log, "MAX_STORAGE_BYTES", "0")
 	retention := Retention{
 		Scenes:    days(log, "RETENTION_DAYS"),
 		RoomFiles: days(log, "ROOM_FILES_RETENTION_DAYS"),
+		Rooms:     days(log, "ROOM_RETENTION_DAYS"),
 	}
 	cleanupInterval, err := time.ParseDuration(env("CLEANUP_INTERVAL", "1h"))
 	if err != nil || cleanupInterval < time.Minute {
@@ -93,13 +100,15 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("storage", "used_bytes", store.Used(), "max_storage_bytes", maxStorageBytes,
-		"retention", retention.Scenes, "room_files_retention", retention.RoomFiles)
+		"retention", retention.Scenes, "room_files_retention", retention.RoomFiles,
+		"room_retention", retention.Rooms)
 
 	srv := &Server{
 		store:          store,
 		maxBytes:       maxBytes,
 		maxFileBytes:   maxFileBytes,
 		allowRoomFiles: allowRoomFiles,
+		allowRooms:     allowRooms,
 		corsOrigin:     env("CORS_ORIGIN", "*"),
 		log:            log,
 	}
@@ -119,7 +128,7 @@ func main() {
 
 	go func() {
 		log.Info("listening", "addr", httpServer.Addr, "max_upload_bytes", maxBytes,
-			"max_file_upload_bytes", maxFileBytes, "allow_room_files", allowRoomFiles)
+			"max_file_upload_bytes", maxFileBytes, "allow_room_files", allowRoomFiles, "allow_rooms", allowRooms)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("server stopped", "err", err)
 			os.Exit(1)
