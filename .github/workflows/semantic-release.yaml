@@ -9,6 +9,15 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'Dockerfile'
+      - '.github/workflows/semantic-release.yaml'
+  # semantic-release skips the release when main moved on while it ran
+  # (e.g. two PRs merged shortly after each other): rerun it from here
+  workflow_dispatch:
+
+# one release at a time, so the runs don't race for main
+concurrency:
+  group: semantic-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
