@@ -1,3 +1,9 @@
+## [1.2.0](https://github.com/pmoscode-helm/excalidraw-storage-server-docker/compare/v1.1.0...v1.2.0) (2026-12-07)
+
+### Features
+
+* store scenes of collaboration rooms ([82a05b7](https://github.com/pmoscode-helm/excalidraw-storage-server-docker/commit/82a05b7736e4002477c3403925713361c682a695)), references [pmoscode-helm/excalidraw#14](https://github.com/pmoscode-helm/excalidraw/issues/14)
+
 ## [1.1.0](https://github.com/pmoscode-helm/excalidraw-storage-server-docker/compare/v1.0.0...v1.1.0) (2026-12-07)
 
 ### Features
