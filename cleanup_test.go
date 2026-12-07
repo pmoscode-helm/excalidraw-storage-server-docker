@@ -162,3 +162,92 @@ func TestStorageLimitResponses(t *testing.T) {
 		t.Fatalf("file: %d", status)
 	}
 }
+
+func TestReplaceAllowsOnlyOneConcurrentWriter(t *testing.T) {
+	s, _ := NewFileStore(t.TempDir(), 0)
+	etag, err := s.Replace("rooms/r", strings.NewReader("v1"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const writers = 20
+	results := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		go func() {
+			_, err := s.Replace("rooms/r", strings.NewReader("v2"), etag)
+			results <- err
+		}()
+	}
+	ok := 0
+	for i := 0; i < writers; i++ {
+		switch err := <-results; {
+		case err == nil:
+			ok++
+		case !errors.Is(err, ErrConflict):
+			t.Fatal(err)
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d writers succeeded, want 1", ok)
+	}
+	if s.Used() != 2 {
+		t.Fatalf("used %d", s.Used())
+	}
+}
+
+func TestReplaceStorageLimit(t *testing.T) {
+	s, _ := NewFileStore(t.TempDir(), 4)
+	etag, err := s.Replace("rooms/r", strings.NewReader("1234"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Replace("rooms/r", strings.NewReader("12345"), etag); !errors.Is(err, ErrStorageFull) {
+		t.Fatalf("growing: err %v, want ErrStorageFull", err)
+	}
+	// shrinking is allowed at the limit
+	if _, err := s.Replace("rooms/r", strings.NewReader("12"), etag); err != nil {
+		t.Fatalf("shrinking: %v", err)
+	}
+	if s.Used() != 2 {
+		t.Fatalf("used %d", s.Used())
+	}
+}
+
+func TestCleanupDeletesExpiredRoomsWithFiles(t *testing.T) {
+	s, _ := NewFileStore(t.TempDir(), 0)
+	for _, room := range []string{"old", "new"} {
+		if _, err := s.Replace("rooms/"+room, strings.NewReader("scene"), ""); err != nil {
+			t.Fatal(err)
+		}
+		put(t, s, "files/rooms/"+room+"/img", "x")
+	}
+	age(t, s, "rooms/old", 31*day)
+
+	res, err := s.Cleanup(Retention{Rooms: 30 * day}, time.Now())
+	if err != nil || res.Rooms != 1 || res.Freed != 6 {
+		t.Fatalf("result %+v, err %v", res, err)
+	}
+	if s.Exists("rooms/old") || s.Exists("files/rooms/old/img") {
+		t.Fatal("expired room or its files still exist")
+	}
+	if !s.Exists("rooms/new") || !s.Exists("files/rooms/new/img") {
+		t.Fatal("current room or its files were deleted")
+	}
+}
+
+func TestCleanupKeepsFilesOfStoredRooms(t *testing.T) {
+	s, _ := NewFileStore(t.TempDir(), 0)
+	if _, err := s.Replace("rooms/kept", strings.NewReader("scene"), ""); err != nil {
+		t.Fatal(err)
+	}
+	put(t, s, "files/rooms/kept/img", "x")
+	age(t, s, "files/rooms/kept/img", 8*day)
+
+	res, err := s.Cleanup(Retention{RoomFiles: 7 * day}, time.Now())
+	if err != nil || res.RoomFiles != 0 {
+		t.Fatalf("result %+v, err %v", res, err)
+	}
+	if !s.Exists("files/rooms/kept/img") {
+		t.Fatal("file of a stored room was deleted")
+	}
+}
