@@ -91,6 +91,14 @@ func (s *Server) handlePostScene(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if errors.Is(err, ErrStorageFull) {
+			// the app shows its generic "could not create shareable link"
+			s.log.Warn("storage limit reached, scene rejected")
+			writeJSON(w, http.StatusInsufficientStorage, map[string]string{
+				"error_class": "StorageFullError",
+			})
+			return
+		}
 		s.fail(w, "store scene", err)
 		return
 	}
@@ -106,6 +114,8 @@ func (s *Server) handleGetScene(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveBlob(w, r, id, "")
+	// a link that is still opened should not expire
+	s.store.Touch(id)
 }
 
 // --- files (Firebase Storage API subset) -------------------------------------
@@ -200,6 +210,11 @@ func (s *Server) uploadError(w http.ResponseWriter, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		firebaseError(w, http.StatusRequestEntityTooLarge, "file too large")
+		return
+	}
+	if errors.Is(err, ErrStorageFull) {
+		s.log.Warn("storage limit reached, file rejected")
+		firebaseError(w, http.StatusInsufficientStorage, "storage limit reached")
 		return
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {

@@ -14,10 +14,20 @@ import (
 
 func newTestServer(t *testing.T, maxBytes, maxFileBytes int64) *httptest.Server {
 	t.Helper()
-	store, err := NewFileStore(t.TempDir())
+	store, err := NewFileStore(t.TempDir(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startServer(t, store, maxBytes, maxFileBytes)
+}
+
+func newServerWithStore(t *testing.T, store Store) *httptest.Server {
+	t.Helper()
+	return startServer(t, store, 1024, 1024)
+}
+
+func startServer(t *testing.T, store Store, maxBytes, maxFileBytes int64) *httptest.Server {
+	t.Helper()
 	srv := &Server{
 		store:          store,
 		maxBytes:       maxBytes,

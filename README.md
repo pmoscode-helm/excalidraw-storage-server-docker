@@ -49,6 +49,24 @@ Files are never overwritten; the first upload wins. The bucket name is ignored.
 | `MAX_FILE_UPLOAD_BYTES` | `5242880` | Maximum size of one file upload in bytes (the app limits files to 4 MiB) |
 | `ALLOW_ROOM_FILES` | `true`     | Accept images of collaboration rooms                               |
 | `CORS_ORIGIN`      | `*`        | Value of `Access-Control-Allow-Origin`; empty disables the header  |
+| `RETENTION_DAYS`   | `0`        | Delete share links (scene and images) not stored or opened for this many days; `0` keeps them forever |
+| `ROOM_FILES_RETENTION_DAYS` | `0` | Delete images of collaboration rooms this many days after their upload; `0` keeps them forever |
+| `MAX_STORAGE_BYTES` | `0`       | Refuse new uploads when all stored data reaches this size; `0` means no limit |
+| `CLEANUP_INTERVAL` | `1h`       | How often expired data is deleted (Go duration, at least `1m`)     |
+
+## Cleanup and storage limit
+
+Nothing is deleted by default. With `RETENTION_DAYS`, a share link expires when it was neither created nor opened
+for that many days: opening a link postpones its expiry, so links that are still in use stay. Its images are
+deleted together with it. Images of collaboration rooms belong to no stored scene and expire by upload date
+(`ROOM_FILES_RETENTION_DAYS`).
+
+The cleanup runs at start and every `CLEANUP_INTERVAL`. It also removes images whose share link is gone and
+temporary files left over from interrupted uploads.
+
+`MAX_STORAGE_BYTES` is a soft limit: when it is reached, new scenes are refused with `507`
+(the app shows "couldn't create shareable link") and new images too; existing links keep working.
+Uploads running at the same moment may exceed it slightly, so set it a bit below the volume size.
 
 The image runs as non-root user `65532` on a distroless base. The data directory must be writable by that user.
 
